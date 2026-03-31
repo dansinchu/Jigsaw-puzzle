@@ -1,0 +1,257 @@
+import React, { useState, useEffect } from 'react';
+import { Sparkles, CheckCircle, XCircle, RotateCcw } from 'lucide-react';
+
+const App = () => {
+  // 17个拼图块短语定义
+  const initialPieces = [
+    { id: 1, text: "There is", type: "starter", subType: "singular", color: "bg-orange-400" },
+    { id: 2, text: "There are", type: "starter", subType: "plural", color: "bg-orange-500" },
+    { id: 3, text: "two shirts", type: "object", subType: "plural", color: "bg-purple-400" },
+    { id: 4, text: "a sofa", type: "object", subType: "singular", color: "bg-blue-400" },
+    { id: 5, text: "and", type: "conjunction", subType: "any", color: "bg-gray-400" },
+    { id: 6, text: "two pencils", type: "object", subType: "plural", color: "bg-blue-500" },
+    { id: 7, text: "twenty books", type: "object", subType: "plural", color: "bg-purple-500" },
+    { id: 8, text: "in my bag.", type: "location", subType: "any", color: "bg-pink-400" },
+    { id: 9, text: "a clock", type: "object", subType: "singular", color: "bg-indigo-400" },
+    { id: 10, text: "on my desk.", type: "location", subType: "any", color: "bg-pink-500" },
+    { id: 11, text: "some socks", type: "object", subType: "plural", color: "bg-sky-400" },
+    { id: 12, text: "some toys", type: "object", subType: "plural", color: "bg-sky-500" },
+    { id: 13, text: "a bed", type: "object", subType: "singular", color: "bg-indigo-500" },
+    { id: 14, text: "in my room.", type: "location", subType: "any", color: "bg-pink-600" },
+    { id: 15, text: "some pictures", type: "object", subType: "plural", color: "bg-violet-400" },
+    { id: 16, text: "on my bookshelf.", type: "location", subType: "any", color: "bg-pink-700" },
+    { id: 17, text: "a cup", type: "object", subType: "singular", color: "bg-blue-600" },
+  ];
+
+  const [pieces, setPieces] = useState([]);
+  const [slots, setSlots] = useState([null, null, null, null, null]);
+  const [draggingId, setDraggingId] = useState(null);
+  const [message, setMessage] = useState({ text: "把单词拖到底部组成句子吧！", type: "info" });
+  const [isSuccess, setIsSuccess] = useState(false);
+
+  // 初始化拼图位置（随机分布在上方区域）
+  useEffect(() => {
+    const scatteredPieces = initialPieces.map(p => ({
+      ...p,
+      x: Math.random() * (window.innerWidth - 160),
+      y: Math.random() * (window.innerHeight * 0.4) + 120,
+      inSlot: -1
+    }));
+    setPieces(scatteredPieces);
+  }, []);
+
+  const handlePointerDown = (e, id) => {
+    const piece = pieces.find(p => p.id === id);
+    if (piece.inSlot !== -1) return;
+    setDraggingId(id);
+    e.target.setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e) => {
+    if (draggingId === null) return;
+    setPieces(prev => prev.map(p => 
+      p.id === draggingId 
+        ? { ...p, x: p.x + e.movementX, y: p.y + e.movementY }
+        : p
+    ));
+  };
+
+  const handlePointerUp = (e, id) => {
+    if (draggingId === null) return;
+    setDraggingId(null);
+
+    const piece = pieces.find(p => p.id === id);
+    const trayElement = document.getElementById('sentence-tray');
+    if (!trayElement) return;
+    const trayRect = trayElement.getBoundingClientRect();
+
+    // 检查是否落入底部的槽位区域
+    if (piece.y + 40 > trayRect.top) {
+      const slotWidth = trayRect.width / 5;
+      const slotIndex = Math.floor((piece.x - trayRect.left + 80) / slotWidth);
+
+      if (slotIndex >= 0 && slotIndex < 5 && !slots[slotIndex]) {
+        placeInSlot(id, slotIndex);
+      }
+    }
+  };
+
+  const placeInSlot = (pieceId, slotIndex) => {
+    setSlots(prev => {
+      const newSlots = [...prev];
+      newSlots[slotIndex] = pieceId;
+      return newSlots;
+    });
+    setPieces(prev => prev.map(p => 
+      p.id === pieceId ? { ...p, inSlot: slotIndex } : p
+    ));
+    setIsSuccess(false);
+  };
+
+  const removeFromSlot = (slotIndex) => {
+    const pieceId = slots[slotIndex];
+    if (pieceId === null) return;
+
+    setSlots(prev => {
+      const newSlots = [...prev];
+      newSlots[slotIndex] = null;
+      return newSlots;
+    });
+    setPieces(prev => prev.map(p => 
+      p.id === pieceId ? { ...p, inSlot: -1, y: window.innerHeight * 0.3 } : p
+    ));
+    setIsSuccess(false);
+  };
+
+  const checkSentence = () => {
+    const activePieces = slots.map(id => pieces.find(p => p.id === id)).filter(Boolean);
+    
+    if (activePieces.length < 3) {
+      setMessage({ text: "句子太短啦，至少需要开头、物体和地点！", type: "error" });
+      return;
+    }
+
+    const starter = activePieces[0];
+    if (starter.type !== 'starter') {
+      setMessage({ text: "句子应该以 'There is' 或 'There are' 开头哦！", type: "error" });
+      return;
+    }
+
+    const lastPiece = activePieces[activePieces.length - 1];
+    if (lastPiece.type !== 'location') {
+      setMessage({ text: "记得在句子的最后加上地点。", type: "error" });
+      return;
+    }
+
+    // 语法检查：单复数匹配
+    const firstObject = activePieces.find(p => p.type === 'object');
+    let isValid = true;
+    let feedback = "";
+
+    if (starter.subType === 'singular' && firstObject?.subType !== 'singular') {
+      isValid = false;
+      feedback = "There is 后面要接单数物体（如 a sofa）哦！";
+    } else if (starter.subType === 'plural' && firstObject?.subType !== 'plural') {
+      isValid = false;
+      feedback = "There are 后面要接复数物体（如 two shirts）哦！";
+    }
+
+    if (isValid) {
+      setMessage({ text: "太棒了！句子完全正确！✨", type: "success" });
+      setIsSuccess(true);
+    } else {
+      setMessage({ text: feedback, type: "error" });
+      setIsSuccess(false);
+    }
+  };
+
+  const resetGame = () => {
+    setSlots([null, null, null, null, null]);
+    const scatteredPieces = initialPieces.map(p => ({
+      ...p,
+      x: Math.random() * (window.innerWidth - 160),
+      y: Math.random() * (window.innerHeight * 0.4) + 120,
+      inSlot: -1
+    }));
+    setPieces(scatteredPieces);
+    setMessage({ text: "游戏已重置，开始拼句子吧！", type: "info" });
+    setIsSuccess(false);
+  };
+
+  return (
+    <div className="fixed inset-0 bg-slate-100 overflow-hidden font-sans select-none text-slate-800">
+      {/* 顶部标题栏 */}
+      <div className="absolute top-6 left-8 z-0 flex items-start gap-4">
+        <div className="w-10 h-10 bg-[#68a62e] flex items-center justify-center rounded shadow-md flex-shrink-0">
+          <span className="text-white text-3xl font-bold italic">7</span>
+        </div>
+        <div className="text-slate-700">
+          <h1 className="text-3xl font-black tracking-tight leading-tight uppercase">
+            Think and match. Then read. How many <br />
+            <span className="text-slate-500 font-bold">sentences can you make?</span>
+          </h1>
+        </div>
+      </div>
+
+      {/* 消息提示框 */}
+      <div className={`absolute top-28 left-1/2 -translate-x-1/2 px-8 py-3 rounded-xl shadow-xl transition-all z-50 flex items-center gap-3 border-2 ${
+        message.type === 'success' ? 'bg-green-500 border-green-600 text-white' : 
+        message.type === 'error' ? 'bg-red-500 border-red-600 text-white' : 'bg-white border-slate-200 text-slate-700'
+      }`}>
+        {message.type === 'success' ? <CheckCircle size={24} /> : message.type === 'error' ? <XCircle size={24} /> : <Sparkles size={24} className="text-yellow-500" />}
+        <span className="font-bold text-xl">{message.text}</span>
+      </div>
+
+      {/* 拼图单词块 */}
+      {pieces.map((piece) => (
+        piece.inSlot === -1 && (
+          <div
+            key={piece.id}
+            onPointerDown={(e) => handlePointerDown(e, piece.id)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={(e) => handlePointerUp(e, piece.id)}
+            style={{
+              position: 'absolute',
+              left: piece.x,
+              top: piece.y,
+              touchAction: 'none',
+              zIndex: draggingId === piece.id ? 100 : 10,
+              cursor: draggingId === piece.id ? 'grabbing' : 'grab'
+            }}
+            className={`${piece.color} px-6 py-4 rounded-xl shadow-lg border-b-4 border-black/20 flex items-center justify-center min-w-[140px] transition-transform hover:scale-105 active:scale-95`}
+          >
+            <span className="text-white font-black text-xl whitespace-nowrap">{piece.text}</span>
+          </div>
+        )
+      ))}
+
+      {/* 底部操作区 */}
+      <div className="absolute bottom-0 w-full bg-white/90 backdrop-blur-md p-10 flex flex-col items-center gap-8 border-t-2 border-slate-200 shadow-2xl">
+        
+        {/* 句子插槽 */}
+        <div 
+          id="sentence-tray"
+          className={`flex gap-4 p-6 bg-slate-100 rounded-2xl border-4 border-dashed transition-all duration-300 ${
+            isSuccess ? 'border-green-400 bg-green-50' : 'border-slate-300'
+          }`}
+        >
+          {slots.map((pieceId, index) => {
+            const piece = pieces.find(p => p.id === pieceId);
+            return (
+              <div
+                key={index}
+                onClick={() => removeFromSlot(index)}
+                className={`w-44 h-20 rounded-xl flex items-center justify-center transition-all cursor-pointer relative shadow-inner
+                  ${piece ? piece.color : 'bg-slate-200 hover:bg-slate-300'}`}
+              >
+                {piece ? (
+                  <span className="text-white font-black text-xl animate-in zoom-in-50">{piece.text}</span>
+                ) : (
+                  <span className="text-slate-400 font-bold italic opacity-50">Slot {index + 1}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* 按钮组 */}
+        <div className="flex gap-6">
+          <button
+            onClick={checkSentence}
+            className="px-10 py-4 bg-yellow-500 hover:bg-yellow-400 text-slate-900 font-black text-xl rounded-xl shadow-[0_6px_0_rgb(161,98,7)] active:translate-y-1 active:shadow-none transition-all flex items-center gap-2"
+          >
+            <CheckCircle size={24} /> 检查句子 (Check)
+          </button>
+          <button
+            onClick={resetGame}
+            className="px-10 py-4 bg-slate-700 hover:bg-slate-600 text-white font-black text-xl rounded-xl shadow-[0_6px_0_rgb(31,41,55)] active:translate-y-1 active:shadow-none transition-all flex items-center gap-2"
+          >
+            <RotateCcw size={24} /> 重新开始 (Reset)
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default App;
